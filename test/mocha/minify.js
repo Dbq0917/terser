@@ -563,4 +563,37 @@ describe("minify", function() {
             });
         });
     });
+
+    it("Should keep license comments and stable frequency-based names", async function() {
+        // The character-frequency counting pass runs through a read-only
+        // counting stream. It must not emit comments itself, otherwise the
+        // frequency table (and thus the chosen short names) drifts and the
+        // leading license comment can be consumed before the real output.
+        var code = [
+            "/*!",
+            " * @license",
+            " * Library v1.0",
+            " */",
+            "function calculateThing(inputValue, configOption) {",
+            "    var intermediateResult = inputValue + configOption;",
+            "    var normalizedValue = Math.max(0, intermediateResult);",
+            "    return normalizedValue;",
+            "}",
+            "calculateThing(1, 2);",
+        ].join("\n");
+        var result = await minify(code, { compress: true, mangle: true });
+        if (result.error) throw result.error;
+        assert.ok(result.code.startsWith("/*!\n * @license"), "license comment retained");
+        assert.ok(!result.code.includes("intermediateResult"), "local name mangled");
+        assert.ok(!result.code.includes("configOption"), "argument name mangled");
+
+        // A second, comment-free build must pick the same short names, proving
+        // the counting stream produced an identical frequency table.
+        var plain = await minify(code.replace(/\/\*![\s\S]*?\*\//, "").trim(), {
+            compress: true,
+            mangle: true,
+        });
+        var stripped = result.code.replace(/^\/\*![\s\S]*?\*\/\n?/, "");
+        assert.strictEqual(stripped, plain.code);
+    });
 });
